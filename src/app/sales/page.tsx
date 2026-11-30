@@ -636,19 +636,52 @@ function AddOrderPanel({
         </select>
       )}
 
-      <div className="mb-2 flex items-center gap-2">
-        <label className="text-sm text-[var(--ink-soft)]">{t("qty")}</label>
-        <input
-          className="field !w-24"
-          type="number"
-          min={1}
-          value={qty}
-          onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
-        />
+      <div className="mb-3 rounded-xl border border-[var(--line)] bg-[#fffdf8] p-3">
+        <p className="mb-2 text-sm font-bold">{t("qty")}</p>
+        <div className="mb-2 flex items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost !min-h-12 !min-w-12 !px-0 !text-xl"
+            aria-label="-"
+            onClick={() => setQty(Math.max(1, qty - 1))}
+          >
+            −
+          </button>
+          <input
+            className="field !min-h-12 flex-1 text-center text-xl font-bold"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={qty}
+            onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost !min-h-12 !min-w-12 !px-0 !text-xl"
+            aria-label="+"
+            onClick={() => setQty(qty + 1)}
+          >
+            +
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={`btn !min-h-10 !min-w-10 !px-0 !text-sm ${
+                qty === n ? "btn-primary" : "btn-ghost"
+              }`}
+              onClick={() => setQty(n)}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <button type="button" className="btn btn-primary w-full" disabled={busy} onClick={onAdd}>
-        {t("addToCard")}
+      <button type="button" className="btn btn-primary w-full !min-h-12" disabled={busy} onClick={onAdd}>
+        {t("addToCard")} ×{qty}
       </button>
     </div>
   );
