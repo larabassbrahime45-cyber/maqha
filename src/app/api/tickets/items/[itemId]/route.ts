@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { badRequest, json, requireViewer } from "@/lib/api-auth";
+import { restoreRecipeConsumption } from "@/lib/recipes";
 import { restoreProductStock } from "@/lib/stock";
 import type { TicketItem } from "@/lib/types";
 
@@ -51,6 +52,7 @@ export async function PATCH(request: Request, { params }: Params) {
         item.stock_mode ?? "exact",
         item.yield_per_unit ?? 1,
       );
+      await restoreRecipeConsumption(item.id);
     }
     if (item.item_kind === "shisha" && item.shisha_type_id) {
       const types = await sql<{ grams_per_serve: number }>(

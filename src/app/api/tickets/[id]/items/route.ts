@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { badRequest, json, requireViewer } from "@/lib/api-auth";
+import { applyRecipeConsumption } from "@/lib/recipes";
 import { deductProductStock, getProduct, productSelect } from "@/lib/stock";
 import type { TicketItem } from "@/lib/types";
 
@@ -60,6 +61,7 @@ export async function POST(request: Request, { params }: Params) {
     }
 
     // Always record stock movement (may go negative). Never block the sale.
+    // Countable items (coffee cups, water) deduct 1:1; food recipes deduct ingredients below.
     await deductProductStock(product, quantity);
 
     const created: TicketItem[] = [];
@@ -73,6 +75,9 @@ export async function POST(request: Request, { params }: Params) {
       quantity,
     );
     created.push(mainRows[0]);
+
+    // Approximate kitchen usage: cheese, veggies, etc. linked on the owner recipe.
+    await applyRecipeConsumption(productId, quantity, mainRows[0].id);
 
     if (product.is_coffee) {
       const waters = await sql<Awaited<ReturnType<typeof getProduct>>>(

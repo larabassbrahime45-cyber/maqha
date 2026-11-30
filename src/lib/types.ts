@@ -76,3 +76,14 @@ export type DayCloseResult = DayClosePreview & {
   report_text: string;
   closed_at: string;
 };
+
+export type RecipeLine = {
+  id: number;
+  menu_product_id: number;
+  ingredient_id: number;
+  amount_per_sale: number;
+  ingredient_name: string;
+  ingredient_stock_mode: StockMode;
+  ingredient_yield_per_unit: number;
+  ingredient_stock: number;
+};

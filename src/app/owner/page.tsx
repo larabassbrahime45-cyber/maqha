@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/client-api";
 import { useI18n } from "@/lib/i18n";
-import type { Product, ShishaType, StockMode, TicketWithItems } from "@/lib/types";
+import type { Product, RecipeLine, ShishaType, StockMode, TicketWithItems } from "@/lib/types";
 
 type Summary = {
   paid_total: number;
@@ -331,59 +331,32 @@ export default function OwnerPage() {
             </button>
           </form>
 
-          <div className="panel overflow-hidden">
-            <div className="border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">{t("menuTab")}</h2>
+          <div className="space-y-4">
+            <div className="panel p-4">
+              <h2 className="font-bold">{t("recipeTitle")}</h2>
+              <p className="mt-1 text-sm text-[var(--ink-soft)]">{t("recipeBlurb")}</p>
             </div>
-            {menuProducts.length === 0 ? (
-              <p className="p-6 text-sm text-[var(--ink-soft)]">{t("cleared")}</p>
-            ) : (
-              <div className="divide-y divide-[var(--line)]">
-                {menuProducts.map((product) => (
-                  <div
-                    key={product.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex-1">
-                      <p className="font-bold">
-                        {product.name}
-                        {!product.active ? (
-                          <span className="ms-2 text-xs text-[var(--danger)]">
-                            ({t("stopped")})
-                          </span>
-                        ) : null}
-                      </p>
-                      <p className="text-sm text-[var(--ink-soft)]">
-                        {product.category}
-                        {product.is_coffee ? " · café" : ""}
-                        {product.is_water ? " · eau" : ""}
-                      </p>
-                    </div>
-                    <label className="text-sm">
-                      {t("price")}
-                      <input
-                        className="field mt-1 !w-28"
-                        type="number"
-                        min={0}
-                        defaultValue={product.price}
-                        onBlur={(e) => {
-                          const price = Number(e.target.value);
-                          if (price !== product.price) updateProduct(product, { price });
-                        }}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="btn btn-ghost !text-sm"
-                      disabled={busy}
-                      onClick={() => updateProduct(product, { active: !product.active })}
-                    >
-                      {product.active ? t("deactivate") : t("activate")}
-                    </button>
-                  </div>
-                ))}
+            <div className="panel overflow-hidden">
+              <div className="border-b border-[var(--line)] px-4 py-3">
+                <h2 className="font-bold">{t("menuTab")}</h2>
               </div>
-            )}
+              {menuProducts.length === 0 ? (
+                <p className="p-6 text-sm text-[var(--ink-soft)]">{t("cleared")}</p>
+              ) : (
+                <div className="divide-y divide-[var(--line)]">
+                  {menuProducts.map((product) => (
+                    <MenuProductRow
+                      key={product.id}
+                      product={product}
+                      ingredients={ingredients}
+                      busy={busy}
+                      onUpdate={updateProduct}
+                      onError={setError}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
@@ -617,6 +590,208 @@ function SummaryCard({ title, value, hint }: { title: string; value: string; hin
       <p className="text-sm text-[var(--ink-soft)]">{title}</p>
       <p className="brand-mark mt-2 text-4xl font-bold">{value}</p>
       <p className="mt-1 text-sm text-[var(--ink-soft)]">{hint}</p>
+    </div>
+  );
+}
+
+function MenuProductRow({
+  product,
+  ingredients,
+  busy,
+  onUpdate,
+  onError,
+}: {
+  product: Product;
+  ingredients: Product[];
+  busy: boolean;
+  onUpdate: (product: Product, patch: Partial<Product>) => void;
+  onError: (msg: string) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [lines, setLines] = useState<RecipeLine[]>([]);
+  const [loadingRecipe, setLoadingRecipe] = useState(false);
+  const [ingredientId, setIngredientId] = useState<number | "">("");
+  const [servings, setServings] = useState("1");
+  const [saving, setSaving] = useState(false);
+
+  async function loadRecipe() {
+    setLoadingRecipe(true);
+    try {
+      const res = await api<{ lines: RecipeLine[] }>(`/api/recipes?menu_id=${product.id}`);
+      setLines(res.lines);
+      if (ingredients[0] && ingredientId === "") setIngredientId(ingredients[0].id);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setLoadingRecipe(false);
+    }
+  }
+
+  async function toggleRecipe() {
+    if (!open) await loadRecipe();
+    setOpen((v) => !v);
+  }
+
+  async function addLine(e: FormEvent) {
+    e.preventDefault();
+    if (!ingredientId) return;
+    setSaving(true);
+    try {
+      const res = await api<{ lines: RecipeLine[] }>("/api/recipes", {
+        method: "POST",
+        body: JSON.stringify({
+          menu_product_id: product.id,
+          ingredient_id: ingredientId,
+          servings: Number(servings || 1),
+        }),
+      });
+      setLines(res.lines);
+      setServings("1");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeLine(id: number) {
+    setSaving(true);
+    try {
+      const res = await api<{ lines: RecipeLine[] }>(`/api/recipes?id=${id}`, {
+        method: "DELETE",
+      });
+      setLines(res.lines);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex-1">
+          <p className="font-bold">
+            {product.name}
+            {!product.active ? (
+              <span className="ms-2 text-xs text-[var(--danger)]">({t("stopped")})</span>
+            ) : null}
+          </p>
+          <p className="text-sm text-[var(--ink-soft)]">
+            {product.category}
+            {product.is_coffee ? " · café" : ""}
+            {product.is_water ? " · eau" : ""}
+          </p>
+        </div>
+        <label className="text-sm">
+          {t("price")}
+          <input
+            className="field mt-1 !w-28"
+            type="number"
+            min={0}
+            defaultValue={product.price}
+            onBlur={(e) => {
+              const price = Number(e.target.value);
+              if (price !== product.price) onUpdate(product, { price });
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-ghost !text-sm"
+          disabled={busy}
+          onClick={() => onUpdate(product, { active: !product.active })}
+        >
+          {product.active ? t("deactivate") : t("activate")}
+        </button>
+        {!product.is_water ? (
+          <button type="button" className="btn btn-primary !text-sm" onClick={toggleRecipe}>
+            {t("manageRecipe")}
+          </button>
+        ) : null}
+      </div>
+
+      {open && !product.is_water ? (
+        <div className="mt-3 rounded-xl border border-[var(--line)] bg-[#fffdf8] p-3">
+          <p className="mb-2 text-sm font-bold">
+            {t("recipeFor")}: {product.name}
+          </p>
+          {loadingRecipe ? (
+            <p className="text-sm text-[var(--ink-soft)]">{t("loading")}</p>
+          ) : (
+            <>
+              {lines.length === 0 ? (
+                <p className="mb-2 text-sm text-[var(--ink-soft)]">{t("noRecipe")}</p>
+              ) : (
+                <ul className="mb-3 space-y-2">
+                  {lines.map((line) => (
+                    <li
+                      key={line.id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                    >
+                      <span>
+                        {line.ingredient_name} · {t("amountPerSale")}{" "}
+                        {line.amount_per_sale.toFixed(4)}
+                        {line.ingredient_stock_mode === "estimated"
+                          ? ` (≈${(line.amount_per_sale * line.ingredient_yield_per_unit).toFixed(1)} ${t("servingsPerSale")})`
+                          : ""}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-danger !py-1 !text-xs"
+                        disabled={saving}
+                        onClick={() => removeLine(line.id)}
+                      >
+                        {t("removeLine")}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {ingredients.length === 0 ? (
+                <p className="text-sm text-[var(--ink-soft)]">{t("noIngredientsYet")}</p>
+              ) : (
+                <form onSubmit={addLine} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <label className="flex-1 text-sm">
+                    {t("addRecipeLine")}
+                    <select
+                      className="field mt-1"
+                      value={ingredientId}
+                      onChange={(e) => setIngredientId(Number(e.target.value))}
+                    >
+                      {ingredients.map((ing) => (
+                        <option key={ing.id} value={ing.id}>
+                          {ing.name} (
+                          {ing.stock_mode === "estimated" ? t("estimatedLabel") : t("exactLabel")})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-sm sm:w-36">
+                    {t("servingsPerSale")}
+                    <input
+                      className="field mt-1"
+                      type="number"
+                      min={0.01}
+                      step="0.01"
+                      value={servings}
+                      onChange={(e) => setServings(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <button className="btn btn-primary" disabled={saving} type="submit">
+                    {t("addRecipeLine")}
+                  </button>
+                </form>
+              )}
+              <p className="mt-2 text-xs text-[var(--ink-soft)]">{t("servingsHint")}</p>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
