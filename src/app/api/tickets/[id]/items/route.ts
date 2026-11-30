@@ -92,8 +92,8 @@ export async function POST(request: Request, { params }: Params) {
         "product",
         water.id,
         null,
-        water.name,
-        water.price,
+        `${water.name} (مجاني مع القهوة)`,
+        0,
         quantity,
       );
       created.push(waterRows[0]);
