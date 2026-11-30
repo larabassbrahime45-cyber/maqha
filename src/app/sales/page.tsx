@@ -174,22 +174,27 @@ export default function SalesPage() {
     const key = `item-${itemId}-${action}`;
     markPending(key, true);
     setError("");
-    // Optimistic UI for snappy taps
+    // Optimistic UI: update item, and drop the card as soon as nothing is pending.
     setTickets((prev) =>
-      prev.map((ticket) => {
-        const items = ticket.items.map((item) =>
-          item.id === itemId && item.status === "pending"
-            ? { ...item, status: action === "pay" ? ("paid" as const) : ("cancelled" as const) }
-            : item,
-        );
-        const pending_total = items
-          .filter((i) => i.status === "pending")
-          .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
-        const paid_total = items
-          .filter((i) => i.status === "paid")
-          .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
-        return { ...ticket, items, pending_total, paid_total };
-      }),
+      prev
+        .map((ticket) => {
+          const items = ticket.items.map((item) =>
+            item.id === itemId && item.status === "pending"
+              ? { ...item, status: action === "pay" ? ("paid" as const) : ("cancelled" as const) }
+              : item,
+          );
+          const pending_total = items
+            .filter((i) => i.status === "pending")
+            .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
+          const paid_total = items
+            .filter((i) => i.status === "paid")
+            .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
+          return { ...ticket, items, pending_total, paid_total };
+        })
+        .filter((ticket) => {
+          if (ticket.items.length === 0) return true;
+          return ticket.items.some((i) => i.status === "pending");
+        }),
     );
     try {
       await api(`/api/tickets/items/${itemId}`, {
@@ -200,23 +205,6 @@ export default function SalesPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : t("errorGeneric"));
       await load();
-    } finally {
-      markPending(key, false);
-    }
-  }
-
-  async function closeTicket(ticketId: number) {
-    const key = `close-${ticketId}`;
-    markPending(key, true);
-    setError("");
-    try {
-      await api(`/api/tickets/${ticketId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ action: "close" }),
-      });
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       markPending(key, false);
     }
@@ -319,7 +307,6 @@ export default function SalesPage() {
             active={activeTicket === externalTicket.id}
             onOpenAdd={() => setActiveTicket(externalTicket.id)}
             onCloseAdd={() => setActiveTicket(null)}
-            onCloseTicket={() => closeTicket(externalTicket.id)}
             onPay={(id) => itemAction(id, "pay")}
             onCancel={(id) => itemAction(id, "cancel")}
             addPanel={
@@ -350,7 +337,6 @@ export default function SalesPage() {
             active={activeTicket === ticket.id}
             onOpenAdd={() => setActiveTicket(ticket.id)}
             onCloseAdd={() => setActiveTicket(null)}
-            onCloseTicket={() => closeTicket(ticket.id)}
             onPay={(id) => itemAction(id, "pay")}
             onCancel={(id) => itemAction(id, "cancel")}
             addPanel={
@@ -438,7 +424,6 @@ function TicketCard({
   active,
   onOpenAdd,
   onCloseAdd,
-  onCloseTicket,
   onPay,
   onCancel,
   addPanel,
@@ -448,7 +433,6 @@ function TicketCard({
   active: boolean;
   onOpenAdd: () => void;
   onCloseAdd: () => void;
-  onCloseTicket: () => void;
   onPay: (id: number) => void;
   onCancel: (id: number) => void;
   addPanel: ReactNode;
@@ -477,16 +461,6 @@ function TicketCard({
               {ticket.pending_total.toFixed(0)}
             </p>
           </div>
-          {ticket.pending_total === 0 && ticket.items.length > 0 ? (
-            <button
-              type="button"
-              className="btn !bg-white/15 !px-3 !py-1.5 !text-sm !text-white"
-              disabled={isPending(`close-${ticket.id}`)}
-              onClick={onCloseTicket}
-            >
-              {t("close")}
-            </button>
-          ) : null}
         </div>
       </div>
 

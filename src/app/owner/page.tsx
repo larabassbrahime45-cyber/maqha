@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/client-api";
 import { useI18n } from "@/lib/i18n";
-import type { Product, ShishaType, StockMode } from "@/lib/types";
+import type { Product, ShishaType, StockMode, TicketWithItems } from "@/lib/types";
 
 type Summary = {
   paid_total: number;
@@ -16,9 +16,10 @@ type Summary = {
 
 export default function OwnerPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"inventory" | "shisha" | "summary">("inventory");
+  const [tab, setTab] = useState<"inventory" | "shisha" | "summary" | "tickets">("inventory");
   const [products, setProducts] = useState<Product[]>([]);
   const [shisha, setShisha] = useState<ShishaType[]>([]);
+  const [tickets, setTickets] = useState<TicketWithItems[]>([]);
   const [shishaPrice, setShishaPrice] = useState(100);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
@@ -40,16 +41,18 @@ export default function OwnerPage() {
   const [priceInput, setPriceInput] = useState("100");
 
   const load = useCallback(async () => {
-    const [productRows, shishaRes, summaryRes] = await Promise.all([
+    const [productRows, shishaRes, summaryRes, ticketRows] = await Promise.all([
       api<Product[]>("/api/products?all=1"),
       api<{ types: ShishaType[]; price: number }>("/api/shisha?all=1"),
       api<Summary>("/api/summary"),
+      api<TicketWithItems[]>("/api/tickets"),
     ]);
     setProducts(productRows);
     setShisha(shishaRes.types);
     setShishaPrice(shishaRes.price);
     setPriceInput(String(shishaRes.price));
     setSummary(summaryRes);
+    setTickets(ticketRows);
   }, []);
 
   useEffect(() => {
@@ -111,6 +114,23 @@ export default function OwnerPage() {
     setError("");
     try {
       await api("/api/products?scope=catalog", { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forceRemoveTicket(ticketId: number) {
+    if (!confirm(t("deleteTicketConfirm"))) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/tickets/${ticketId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ action: "force_remove" }),
+      });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("errorGeneric"));
@@ -203,6 +223,7 @@ export default function OwnerPage() {
           [
             ["inventory", t("inventoryPricing")],
             ["shisha", t("shishaTab")],
+            ["tickets", t("ticketsTab")],
             ["summary", t("summaryTab")],
           ] as const
         ).map(([key, label]) => (
@@ -467,6 +488,47 @@ export default function OwnerPage() {
               ))}
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {tab === "tickets" ? (
+        <div className="panel overflow-hidden">
+          <div className="border-b border-[var(--line)] px-4 py-3">
+            <h2 className="font-bold">{t("openTicketsList")}</h2>
+            <p className="mt-1 text-sm text-[var(--ink-soft)]">{t("unpaidOnlyOwner")}</p>
+          </div>
+          {tickets.length === 0 ? (
+            <p className="p-6 text-sm text-[var(--ink-soft)]">{t("noOpenTickets")}</p>
+          ) : (
+            <div className="divide-y divide-[var(--line)]">
+              {tickets.map((ticket) => {
+                const pendingCount = ticket.items.filter((i) => i.status === "pending").length;
+                return (
+                  <div
+                    key={ticket.id}
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="flex-1">
+                      <p className="font-bold">{ticket.waiter_name}</p>
+                      <p className="text-sm text-[var(--ink-soft)]">
+                        {ticket.ticket_type === "external" ? t("external") : t("waiter")} ·{" "}
+                        {t("pendingAmount")} {ticket.pending_total.toFixed(0)} ({pendingCount}) ·{" "}
+                        {t("paid")} {ticket.paid_total.toFixed(0)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      disabled={busy}
+                      onClick={() => forceRemoveTicket(ticket.id)}
+                    >
+                      {t("deleteTicket")}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : null}
 

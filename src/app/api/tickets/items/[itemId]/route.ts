@@ -80,6 +80,8 @@ export async function PATCH(request: Request, { params }: Params) {
     [item.ticket_id],
   );
 
+  // When every order is settled (all paid, or paid+cancelled with nothing pending),
+  // remove the card from the sales floor immediately.
   if ((pending[0]?.c ?? 0) === 0) {
     const anyItems = await sql<{ c: number }>(
       `select count(*)::int as c from ticket_items where ticket_id = $1`,
@@ -92,5 +94,5 @@ export async function PATCH(request: Request, { params }: Params) {
     }
   }
 
-  return json(rows[0]);
+  return json({ ...rows[0], ticket_closed: (pending[0]?.c ?? 0) === 0 });
 }
