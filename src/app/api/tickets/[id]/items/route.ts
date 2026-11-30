@@ -55,9 +55,12 @@ export async function POST(request: Request, { params }: Params) {
     const productId = Number(body.product_id);
     const product = await getProduct(productId);
     if (!product || !product.active) return badRequest("المنتج غير متاح");
+    if (product.product_role === "ingredient") {
+      return badRequest("هذا عنصر مخزون وليس للبيع المباشر");
+    }
 
-    const main = await deductProductStock(product, quantity);
-    if (!main.ok) return badRequest("المخزون غير كافٍ");
+    // Always record stock movement (may go negative). Never block the sale.
+    await deductProductStock(product, quantity);
 
     const created: TicketItem[] = [];
     const mainRows = await insertItem(
@@ -73,30 +76,26 @@ export async function POST(request: Request, { params }: Params) {
 
     if (product.is_coffee) {
       const waters = await sql<Awaited<ReturnType<typeof getProduct>>>(
-        `select ${productSelect} from products where is_water = true and active = true order by id limit 1`,
+        `select ${productSelect}
+         from products
+         where is_water = true and active = true
+         order by case when product_role = 'menu' then 0 else 1 end, id
+         limit 1`,
       );
       const water = waters[0];
-      if (!water) {
-        await sql(`update products set stock = stock + $2 where id = $1`, [productId, main.needed]);
-        await sql(`delete from ticket_items where id = $1`, [mainRows[0].id]);
-        return badRequest("لا توجد قنينة ماء مسجّلة كمنتج ماء");
+      if (water) {
+        await deductProductStock(water, quantity);
+        const waterRows = await insertItem(
+          ticketId,
+          "product",
+          water.id,
+          null,
+          `${water.name} (مجاني مع القهوة)`,
+          0,
+          quantity,
+        );
+        created.push(waterRows[0]);
       }
-      const waterDeduct = await deductProductStock(water, quantity);
-      if (!waterDeduct.ok) {
-        await sql(`update products set stock = stock + $2 where id = $1`, [productId, main.needed]);
-        await sql(`delete from ticket_items where id = $1`, [mainRows[0].id]);
-        return badRequest("مخزون الماء غير كافٍ مع القهوة");
-      }
-      const waterRows = await insertItem(
-        ticketId,
-        "product",
-        water.id,
-        null,
-        `${water.name} (مجاني مع القهوة)`,
-        0,
-        quantity,
-      );
-      created.push(waterRows[0]);
     }
 
     return json(created.length === 1 ? created[0] : created, 201);
@@ -120,19 +119,16 @@ export async function POST(request: Request, { params }: Params) {
     if (!type || !type.active) return badRequest("نوع الشيشة غير متاح");
 
     const neededKg = (type.grams_per_serve * quantity) / 1000;
-    if (type.kg_remaining < neededKg) {
-      return badRequest("كمية التبغ المتبقية غير كافية");
-    }
+    // Record usage even if inventory goes negative — sales are never blocked.
+    await sql(`update shisha_types set kg_remaining = kg_remaining - $2 where id = $1`, [
+      shishaId,
+      neededKg,
+    ]);
 
     const priceRows = await sql<{ value: string }>(
       `select value from settings where key = 'shisha_price'`,
     );
     const unitPrice = Number(priceRows[0]?.value ?? 100);
-
-    await sql(`update shisha_types set kg_remaining = kg_remaining - $2 where id = $1`, [
-      shishaId,
-      neededKg,
-    ]);
 
     const rows = await insertItem(
       ticketId,

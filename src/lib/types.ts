@@ -1,4 +1,5 @@
 export type StockMode = "exact" | "estimated";
+export type ProductRole = "menu" | "ingredient";
 
 export type Product = {
   id: number;
@@ -11,6 +12,7 @@ export type Product = {
   yield_per_unit: number;
   is_coffee: boolean;
   is_water: boolean;
+  product_role: ProductRole;
 };
 
 export type ShishaType = {

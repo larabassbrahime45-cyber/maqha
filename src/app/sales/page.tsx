@@ -588,11 +588,7 @@ function AddOrderPanel({
         >
           {menu.products.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} — {p.price} (
-              {p.stock_mode === "estimated"
-                ? `≈${(p.stock * p.yield_per_unit).toFixed(0)}`
-                : p.stock}
-              )
+              {p.name} — {p.price}
             </option>
           ))}
         </select>

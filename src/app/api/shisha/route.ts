@@ -119,8 +119,6 @@ export async function PATCH(request: Request) {
     if (!Number.isFinite(set) || set < 0) return badRequest("كمية غير صالحة");
     kg = set;
   }
-  if (kg < 0) return badRequest("المخزون لا يمكن أن يكون سالباً");
-
   const grams =
     body.grams_per_serve !== undefined
       ? Number(body.grams_per_serve)

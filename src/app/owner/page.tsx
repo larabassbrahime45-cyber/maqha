@@ -16,7 +16,7 @@ type Summary = {
 
 export default function OwnerPage() {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"inventory" | "shisha" | "summary" | "tickets">("inventory");
+  const [tab, setTab] = useState<"menu" | "inventory" | "shisha" | "summary" | "tickets">("menu");
   const [products, setProducts] = useState<Product[]>([]);
   const [shisha, setShisha] = useState<ShishaType[]>([]);
   const [tickets, setTickets] = useState<TicketWithItems[]>([]);
@@ -28,12 +28,17 @@ export default function OwnerPage() {
 
   const [pName, setPName] = useState("");
   const [pPrice, setPPrice] = useState("");
-  const [pStock, setPStock] = useState("");
   const [pCategory, setPCategory] = useState("مشروبات");
-  const [pMode, setPMode] = useState<StockMode>("exact");
-  const [pYield, setPYield] = useState("40");
   const [pCoffee, setPCoffee] = useState(false);
   const [pWater, setPWater] = useState(false);
+
+  const [iName, setIName] = useState("");
+  const [iStock, setIStock] = useState("");
+  const [iMode, setIMode] = useState<StockMode>("estimated");
+  const [iYield, setIYield] = useState("40");
+
+  const menuProducts = products.filter((p) => p.product_role !== "ingredient");
+  const ingredients = products.filter((p) => p.product_role === "ingredient");
 
   const [sName, setSName] = useState("");
   const [sKg, setSKg] = useState("");
@@ -71,19 +76,45 @@ export default function OwnerPage() {
         body: JSON.stringify({
           name: pName,
           price: Number(pPrice),
-          stock: Number(pStock || 0),
+          stock: 0,
           category: pCategory,
-          stock_mode: pMode,
-          yield_per_unit: pMode === "estimated" ? Number(pYield || 1) : 1,
+          stock_mode: "exact",
           is_coffee: pCoffee,
           is_water: pWater,
+          product_role: "menu",
         }),
       });
       setPName("");
       setPPrice("");
-      setPStock("");
       setPCoffee(false);
       setPWater(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addIngredient(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name: iName,
+          price: 0,
+          stock: Number(iStock || 0),
+          category: "مواد أولية",
+          stock_mode: iMode,
+          yield_per_unit: iMode === "estimated" ? Number(iYield || 1) : 1,
+          product_role: "ingredient",
+        }),
+      });
+      setIName("");
+      setIStock("");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("errorGeneric"));
@@ -221,7 +252,8 @@ export default function OwnerPage() {
       <div className="mb-5 flex flex-wrap gap-2">
         {(
           [
-            ["inventory", t("inventoryPricing")],
+            ["menu", t("menuTab")],
+            ["inventory", t("inventoryTab")],
             ["shisha", t("shishaTab")],
             ["tickets", t("ticketsTab")],
             ["summary", t("summaryTab")],
@@ -240,10 +272,11 @@ export default function OwnerPage() {
 
       {error ? <p className="mb-4 text-sm text-[var(--danger)]">{error}</p> : null}
 
-      {tab === "inventory" ? (
+      {tab === "menu" ? (
         <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
           <form onSubmit={addProduct} className="panel h-fit space-y-3 p-4">
             <h2 className="brand-mark text-2xl font-bold">{t("addProduct")}</h2>
+            <p className="text-sm text-[var(--ink-soft)]">{t("menuBlurb")}</p>
             <input
               className="field"
               placeholder={t("productName")}
@@ -261,15 +294,6 @@ export default function OwnerPage() {
               onChange={(e) => setPPrice(e.target.value)}
               required
             />
-            <input
-              className="field"
-              placeholder={t("stockQty")}
-              type="number"
-              min={0}
-              step="0.01"
-              value={pStock}
-              onChange={(e) => setPStock(e.target.value)}
-            />
             <select
               className="field"
               value={pCategory}
@@ -280,32 +304,6 @@ export default function OwnerPage() {
               <option value="حلويات">{t("sweets")}</option>
               <option value="أخرى">{t("other")}</option>
             </select>
-            <label className="block text-sm font-bold">
-              {t("stockMode")}
-              <select
-                className="field mt-1"
-                value={pMode}
-                onChange={(e) => setPMode(e.target.value as StockMode)}
-              >
-                <option value="exact">{t("exact")}</option>
-                <option value="estimated">{t("estimated")}</option>
-              </select>
-            </label>
-            {pMode === "estimated" ? (
-              <label className="block text-sm">
-                {t("yieldPerUnit")}
-                <input
-                  className="field mt-1"
-                  type="number"
-                  min={0.01}
-                  step="0.01"
-                  value={pYield}
-                  onChange={(e) => setPYield(e.target.value)}
-                  required
-                />
-                <span className="mt-1 block text-xs text-[var(--ink-soft)]">{t("yieldHint")}</span>
-              </label>
-            ) : null}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -335,13 +333,13 @@ export default function OwnerPage() {
 
           <div className="panel overflow-hidden">
             <div className="border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">{t("inventoryList")}</h2>
+              <h2 className="font-bold">{t("menuTab")}</h2>
             </div>
-            {products.length === 0 ? (
+            {menuProducts.length === 0 ? (
               <p className="p-6 text-sm text-[var(--ink-soft)]">{t("cleared")}</p>
             ) : (
               <div className="divide-y divide-[var(--line)]">
-                {products.map((product) => (
+                {menuProducts.map((product) => (
                   <div
                     key={product.id}
                     className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"
@@ -356,15 +354,9 @@ export default function OwnerPage() {
                         ) : null}
                       </p>
                       <p className="text-sm text-[var(--ink-soft)]">
-                        {product.category} ·{" "}
-                        {product.stock_mode === "estimated" ? t("estimatedLabel") : t("exactLabel")}
+                        {product.category}
                         {product.is_coffee ? " · café" : ""}
                         {product.is_water ? " · eau" : ""}
-                        {product.stock_mode === "estimated"
-                          ? ` · ${t("servingsLeft")} ${(
-                              product.stock * product.yield_per_unit
-                            ).toFixed(0)}`
-                          : null}
                       </p>
                     </div>
                     <label className="text-sm">
@@ -380,36 +372,6 @@ export default function OwnerPage() {
                         }}
                       />
                     </label>
-                    <label className="text-sm">
-                      {t("stock")}
-                      <input
-                        className="field mt-1 !w-28"
-                        type="number"
-                        min={0}
-                        defaultValue={product.stock}
-                        onBlur={(e) => {
-                          const stock = Number(e.target.value);
-                          if (stock !== product.stock) updateProduct(product, { stock });
-                        }}
-                      />
-                    </label>
-                    {product.stock_mode === "estimated" ? (
-                      <label className="text-sm">
-                        {t("yieldPerUnit")}
-                        <input
-                          className="field mt-1 !w-28"
-                          type="number"
-                          min={0.01}
-                          defaultValue={product.yield_per_unit}
-                          onBlur={(e) => {
-                            const yield_per_unit = Number(e.target.value);
-                            if (yield_per_unit !== product.yield_per_unit) {
-                              updateProduct(product, { yield_per_unit });
-                            }
-                          }}
-                        />
-                      </label>
-                    ) : null}
                     <button
                       type="button"
                       className="btn btn-ghost !text-sm"
@@ -422,6 +384,100 @@ export default function OwnerPage() {
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "inventory" ? (
+        <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+          <form onSubmit={addIngredient} className="panel h-fit space-y-3 p-4">
+            <h2 className="brand-mark text-2xl font-bold">{t("addIngredient")}</h2>
+            <p className="text-sm text-[var(--ink-soft)]">{t("inventoryBlurb")}</p>
+            <input
+              className="field"
+              placeholder={t("ingredientName")}
+              value={iName}
+              onChange={(e) => setIName(e.target.value)}
+              required
+            />
+            <input
+              className="field"
+              placeholder={t("stockQty")}
+              type="number"
+              step="0.01"
+              value={iStock}
+              onChange={(e) => setIStock(e.target.value)}
+            />
+            <label className="block text-sm font-bold">
+              {t("stockMode")}
+              <select
+                className="field mt-1"
+                value={iMode}
+                onChange={(e) => setIMode(e.target.value as StockMode)}
+              >
+                <option value="exact">{t("exact")}</option>
+                <option value="estimated">{t("estimated")}</option>
+              </select>
+            </label>
+            {iMode === "estimated" ? (
+              <label className="block text-sm">
+                {t("yieldPerUnit")}
+                <input
+                  className="field mt-1"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  value={iYield}
+                  onChange={(e) => setIYield(e.target.value)}
+                  required
+                />
+                <span className="mt-1 block text-xs text-[var(--ink-soft)]">{t("yieldHint")}</span>
+              </label>
+            ) : null}
+            <button className="btn btn-primary w-full" disabled={busy} type="submit">
+              {t("saveProduct")}
+            </button>
+          </form>
+
+          <div className="space-y-5">
+            <div className="panel overflow-hidden">
+              <div className="border-b border-[var(--line)] px-4 py-3">
+                <h2 className="font-bold">{t("inventoryTab")} — {t("roleIngredient")}</h2>
+                <p className="mt-1 text-xs text-[var(--ink-soft)]">{t("stockHint")}</p>
+              </div>
+              {ingredients.length === 0 ? (
+                <p className="p-6 text-sm text-[var(--ink-soft)]">{t("cleared")}</p>
+              ) : (
+                <div className="divide-y divide-[var(--line)]">
+                  {ingredients.map((product) => (
+                    <StockRow
+                      key={product.id}
+                      product={product}
+                      busy={busy}
+                      onUpdate={updateProduct}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="panel overflow-hidden">
+              <div className="border-b border-[var(--line)] px-4 py-3">
+                <h2 className="font-bold">{t("menuTab")} — {t("stock")}</h2>
+                <p className="mt-1 text-xs text-[var(--ink-soft)]">{t("stockHint")}</p>
+              </div>
+              <div className="divide-y divide-[var(--line)]">
+                {menuProducts.map((product) => (
+                  <StockRow
+                    key={product.id}
+                    product={product}
+                    busy={busy}
+                    onUpdate={updateProduct}
+                    showMode
+                  />
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       ) : null}
@@ -565,6 +621,87 @@ function SummaryCard({ title, value, hint }: { title: string; value: string; hin
   );
 }
 
+function StockRow({
+  product,
+  busy,
+  onUpdate,
+  showMode = true,
+}: {
+  product: Product;
+  busy: boolean;
+  onUpdate: (product: Product, patch: Partial<Product>) => void;
+  showMode?: boolean;
+}) {
+  const { t } = useI18n();
+  const negative = product.stock < 0;
+  return (
+    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+      <div className="flex-1">
+        <p className="font-bold">
+          {product.name}
+          {negative ? (
+            <span className="ms-2 text-xs text-[var(--danger)]">({t("negativeStock")})</span>
+          ) : null}
+        </p>
+        <p className="text-sm text-[var(--ink-soft)]">
+          {product.category}
+          {showMode
+            ? ` · ${product.stock_mode === "estimated" ? t("estimatedLabel") : t("exactLabel")}`
+            : ""}
+          {product.stock_mode === "estimated"
+            ? ` · ${t("servingsLeft")} ${(product.stock * product.yield_per_unit).toFixed(0)}`
+            : null}
+        </p>
+      </div>
+      <label className="text-sm">
+        {t("stock")}
+        <input
+          className={`field mt-1 !w-28 ${negative ? "!border-[var(--danger)]" : ""}`}
+          type="number"
+          step="0.01"
+          defaultValue={product.stock}
+          key={`${product.id}-${product.stock}`}
+          onBlur={(e) => {
+            const stock = Number(e.target.value);
+            if (stock !== product.stock) onUpdate(product, { stock });
+          }}
+        />
+      </label>
+      {product.stock_mode === "estimated" ? (
+        <label className="text-sm">
+          {t("yieldPerUnit")}
+          <input
+            className="field mt-1 !w-28"
+            type="number"
+            min={0.01}
+            defaultValue={product.yield_per_unit}
+            key={`${product.id}-y-${product.yield_per_unit}`}
+            onBlur={(e) => {
+              const yield_per_unit = Number(e.target.value);
+              if (yield_per_unit !== product.yield_per_unit) {
+                onUpdate(product, { yield_per_unit });
+              }
+            }}
+          />
+        </label>
+      ) : null}
+      {showMode ? (
+        <select
+          className="field !w-auto"
+          value={product.stock_mode}
+          disabled={busy}
+          onChange={(e) =>
+            onUpdate(product, { stock_mode: e.target.value as StockMode })
+          }
+        >
+          <option value="exact">{t("exact")}</option>
+          <option value="estimated">{t("estimated")}</option>
+        </select>
+      ) : null}
+    </div>
+  );
+}
+
 function ShishaRow({
   type,
   busy,
@@ -582,9 +719,12 @@ function ShishaRow({
     <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
       <div className="flex-1">
         <p className="font-bold">{type.name}</p>
-        <p className="text-sm text-[var(--ink-soft)]">
+        <p
+          className={`text-sm ${type.kg_remaining < 0 ? "text-[var(--danger)]" : "text-[var(--ink-soft)]"}`}
+        >
           {type.kg_remaining.toFixed(3)} kg · {t("aboutServes")} {serves} {t("shishaUnit")} ·{" "}
           {type.grams_per_serve}g
+          {type.kg_remaining < 0 ? ` · ${t("negativeStock")}` : ""}
         </p>
       </div>
       <div className="flex items-center gap-2">
