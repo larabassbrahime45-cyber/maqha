@@ -3,7 +3,8 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/client-api";
-import type { Product, ShishaType } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
+import type { Product, ShishaType, StockMode } from "@/lib/types";
 
 type Summary = {
   paid_total: number;
@@ -14,6 +15,7 @@ type Summary = {
 };
 
 export default function OwnerPage() {
+  const { t } = useI18n();
   const [tab, setTab] = useState<"inventory" | "shisha" | "summary">("inventory");
   const [products, setProducts] = useState<Product[]>([]);
   const [shisha, setShisha] = useState<ShishaType[]>([]);
@@ -27,6 +29,10 @@ export default function OwnerPage() {
   const [pPrice, setPPrice] = useState("");
   const [pStock, setPStock] = useState("");
   const [pCategory, setPCategory] = useState("مشروبات");
+  const [pMode, setPMode] = useState<StockMode>("exact");
+  const [pYield, setPYield] = useState("40");
+  const [pCoffee, setPCoffee] = useState(false);
+  const [pWater, setPWater] = useState(false);
 
   const [sName, setSName] = useState("");
   const [sKg, setSKg] = useState("");
@@ -64,14 +70,20 @@ export default function OwnerPage() {
           price: Number(pPrice),
           stock: Number(pStock || 0),
           category: pCategory,
+          stock_mode: pMode,
+          yield_per_unit: pMode === "estimated" ? Number(pYield || 1) : 1,
+          is_coffee: pCoffee,
+          is_water: pWater,
         }),
       });
       setPName("");
       setPPrice("");
       setPStock("");
+      setPCoffee(false);
+      setPWater(false);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       setBusy(false);
     }
@@ -87,7 +99,21 @@ export default function OwnerPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearCatalog() {
+    if (!confirm(t("clearConfirm"))) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/products?scope=catalog", { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       setBusy(false);
     }
@@ -110,7 +136,7 @@ export default function OwnerPage() {
       setSKg("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       setBusy(false);
     }
@@ -127,7 +153,7 @@ export default function OwnerPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       setBusy(false);
     }
@@ -144,7 +170,7 @@ export default function OwnerPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
       setBusy(false);
     }
@@ -153,26 +179,31 @@ export default function OwnerPage() {
   if (loading) {
     return (
       <main className="page-shell">
-        <p className="text-[var(--ink-soft)]">جاري التحميل...</p>
+        <p className="text-[var(--ink-soft)]">{t("loading")}</p>
       </main>
     );
   }
 
   return (
     <main className="page-shell">
-      <AppHeader backLabel="العودة للرئيسية" />
+      <AppHeader backLabel={t("backHome")} />
 
-      <section className="mb-6">
-        <h1 className="brand-mark mb-2 text-4xl font-bold">قائمة المالك</h1>
-        <p className="text-[var(--ink-soft)]">المخزون مع التسعير، مخزون الشيشة بالكيلو، ومتابعة المبيعات.</p>
+      <section className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="brand-mark mb-2 text-4xl font-bold">{t("ownerTitle")}</h1>
+          <p className="text-[var(--ink-soft)]">{t("ownerBlurb")}</p>
+        </div>
+        <button type="button" className="btn btn-danger" disabled={busy} onClick={clearCatalog}>
+          {t("clearAll")}
+        </button>
       </section>
 
       <div className="mb-5 flex flex-wrap gap-2">
         {(
           [
-            ["inventory", "المخزون والتسعير"],
-            ["shisha", "الشيشة"],
-            ["summary", "الملخص"],
+            ["inventory", t("inventoryPricing")],
+            ["shisha", t("shishaTab")],
+            ["summary", t("summaryTab")],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -189,19 +220,19 @@ export default function OwnerPage() {
       {error ? <p className="mb-4 text-sm text-[var(--danger)]">{error}</p> : null}
 
       {tab === "inventory" ? (
-        <div className="grid gap-5 lg:grid-cols-[340px_1fr]">
+        <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
           <form onSubmit={addProduct} className="panel h-fit space-y-3 p-4">
-            <h2 className="brand-mark text-2xl font-bold">إضافة منتج</h2>
+            <h2 className="brand-mark text-2xl font-bold">{t("addProduct")}</h2>
             <input
               className="field"
-              placeholder="اسم المنتج"
+              placeholder={t("productName")}
               value={pName}
               onChange={(e) => setPName(e.target.value)}
               required
             />
             <input
               className="field"
-              placeholder="السعر"
+              placeholder={t("price")}
               type="number"
               min={0}
               step="0.01"
@@ -211,7 +242,7 @@ export default function OwnerPage() {
             />
             <input
               className="field"
-              placeholder="الكمية في المخزون"
+              placeholder={t("stockQty")}
               type="number"
               min={0}
               step="0.01"
@@ -223,69 +254,153 @@ export default function OwnerPage() {
               value={pCategory}
               onChange={(e) => setPCategory(e.target.value)}
             >
-              <option value="مشروبات">مشروبات</option>
-              <option value="مطبخ">مطبخ</option>
-              <option value="حلويات">حلويات</option>
-              <option value="أخرى">أخرى</option>
+              <option value="مشروبات">{t("drinks")}</option>
+              <option value="مطبخ">{t("kitchen")}</option>
+              <option value="حلويات">{t("sweets")}</option>
+              <option value="أخرى">{t("other")}</option>
             </select>
+            <label className="block text-sm font-bold">
+              {t("stockMode")}
+              <select
+                className="field mt-1"
+                value={pMode}
+                onChange={(e) => setPMode(e.target.value as StockMode)}
+              >
+                <option value="exact">{t("exact")}</option>
+                <option value="estimated">{t("estimated")}</option>
+              </select>
+            </label>
+            {pMode === "estimated" ? (
+              <label className="block text-sm">
+                {t("yieldPerUnit")}
+                <input
+                  className="field mt-1"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  value={pYield}
+                  onChange={(e) => setPYield(e.target.value)}
+                  required
+                />
+                <span className="mt-1 block text-xs text-[var(--ink-soft)]">{t("yieldHint")}</span>
+              </label>
+            ) : null}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={pCoffee}
+                onChange={(e) => {
+                  setPCoffee(e.target.checked);
+                  if (e.target.checked) setPWater(false);
+                }}
+              />
+              {t("isCoffee")}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={pWater}
+                onChange={(e) => {
+                  setPWater(e.target.checked);
+                  if (e.target.checked) setPCoffee(false);
+                }}
+              />
+              {t("isWater")}
+            </label>
             <button className="btn btn-primary w-full" disabled={busy} type="submit">
-              حفظ المنتج
+              {t("saveProduct")}
             </button>
           </form>
 
           <div className="panel overflow-hidden">
             <div className="border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">قائمة المخزون</h2>
+              <h2 className="font-bold">{t("inventoryList")}</h2>
             </div>
-            <div className="divide-y divide-[var(--line)]">
-              {products.map((product) => (
-                <div key={product.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                  <div className="flex-1">
-                    <p className="font-bold">
-                      {product.name}
-                      {!product.active ? (
-                        <span className="mr-2 text-xs text-[var(--danger)]"> (موقوف)</span>
-                      ) : null}
-                    </p>
-                    <p className="text-sm text-[var(--ink-soft)]">{product.category}</p>
-                  </div>
-                  <label className="text-sm">
-                    السعر
-                    <input
-                      className="field mt-1 !w-28"
-                      type="number"
-                      min={0}
-                      defaultValue={product.price}
-                      onBlur={(e) => {
-                        const price = Number(e.target.value);
-                        if (price !== product.price) updateProduct(product, { price });
-                      }}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    المخزون
-                    <input
-                      className="field mt-1 !w-28"
-                      type="number"
-                      min={0}
-                      defaultValue={product.stock}
-                      onBlur={(e) => {
-                        const stock = Number(e.target.value);
-                        if (stock !== product.stock) updateProduct(product, { stock });
-                      }}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-ghost !text-sm"
-                    disabled={busy}
-                    onClick={() => updateProduct(product, { active: !product.active })}
+            {products.length === 0 ? (
+              <p className="p-6 text-sm text-[var(--ink-soft)]">{t("cleared")}</p>
+            ) : (
+              <div className="divide-y divide-[var(--line)]">
+                {products.map((product) => (
+                  <div
+                    key={product.id}
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"
                   >
-                    {product.active ? "إيقاف" : "تفعيل"}
-                  </button>
-                </div>
-              ))}
-            </div>
+                    <div className="flex-1">
+                      <p className="font-bold">
+                        {product.name}
+                        {!product.active ? (
+                          <span className="ms-2 text-xs text-[var(--danger)]">
+                            ({t("stopped")})
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-sm text-[var(--ink-soft)]">
+                        {product.category} ·{" "}
+                        {product.stock_mode === "estimated" ? t("estimatedLabel") : t("exactLabel")}
+                        {product.is_coffee ? " · café" : ""}
+                        {product.is_water ? " · eau" : ""}
+                        {product.stock_mode === "estimated"
+                          ? ` · ${t("servingsLeft")} ${(
+                              product.stock * product.yield_per_unit
+                            ).toFixed(0)}`
+                          : null}
+                      </p>
+                    </div>
+                    <label className="text-sm">
+                      {t("price")}
+                      <input
+                        className="field mt-1 !w-28"
+                        type="number"
+                        min={0}
+                        defaultValue={product.price}
+                        onBlur={(e) => {
+                          const price = Number(e.target.value);
+                          if (price !== product.price) updateProduct(product, { price });
+                        }}
+                      />
+                    </label>
+                    <label className="text-sm">
+                      {t("stock")}
+                      <input
+                        className="field mt-1 !w-28"
+                        type="number"
+                        min={0}
+                        defaultValue={product.stock}
+                        onBlur={(e) => {
+                          const stock = Number(e.target.value);
+                          if (stock !== product.stock) updateProduct(product, { stock });
+                        }}
+                      />
+                    </label>
+                    {product.stock_mode === "estimated" ? (
+                      <label className="text-sm">
+                        {t("yieldPerUnit")}
+                        <input
+                          className="field mt-1 !w-28"
+                          type="number"
+                          min={0.01}
+                          defaultValue={product.yield_per_unit}
+                          onBlur={(e) => {
+                            const yield_per_unit = Number(e.target.value);
+                            if (yield_per_unit !== product.yield_per_unit) {
+                              updateProduct(product, { yield_per_unit });
+                            }
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-ghost !text-sm"
+                      disabled={busy}
+                      onClick={() => updateProduct(product, { active: !product.active })}
+                    >
+                      {product.active ? t("deactivate") : t("activate")}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       ) : null}
@@ -294,20 +409,18 @@ export default function OwnerPage() {
         <div className="grid gap-5 lg:grid-cols-[340px_1fr]">
           <div className="space-y-4">
             <form onSubmit={addShisha} className="panel space-y-3 p-4">
-              <h2 className="brand-mark text-2xl font-bold">إضافة تبغ</h2>
-              <p className="text-sm text-[var(--ink-soft)]">
-                سجّل الكيلوات التي تشتريها من كل نوع. البيع بسعر موحّد للشيشة.
-              </p>
+              <h2 className="brand-mark text-2xl font-bold">{t("addTobacco")}</h2>
+              <p className="text-sm text-[var(--ink-soft)]">{t("tobaccoHint")}</p>
               <input
                 className="field"
-                placeholder="اسم النوع (تفاح، عنب...)"
+                placeholder={t("typeName")}
                 value={sName}
                 onChange={(e) => setSName(e.target.value)}
                 required
               />
               <input
                 className="field"
-                placeholder="الكمية بالكغ"
+                placeholder={t("kgQty")}
                 type="number"
                 min={0}
                 step="0.001"
@@ -317,7 +430,7 @@ export default function OwnerPage() {
               />
               <input
                 className="field"
-                placeholder="جرام لكل شيشة"
+                placeholder={t("gramsPer")}
                 type="number"
                 min={1}
                 step="1"
@@ -325,12 +438,12 @@ export default function OwnerPage() {
                 onChange={(e) => setSGrams(e.target.value)}
               />
               <button className="btn btn-primary w-full" disabled={busy} type="submit">
-                إضافة / زيادة المخزون
+                {t("addStock")}
               </button>
             </form>
 
             <form onSubmit={saveShishaPrice} className="panel space-y-3 p-4">
-              <h2 className="font-bold">سعر الشيشة الموحّد</h2>
+              <h2 className="font-bold">{t("shishaPrice")}</h2>
               <input
                 className="field"
                 type="number"
@@ -339,14 +452,14 @@ export default function OwnerPage() {
                 onChange={(e) => setPriceInput(e.target.value)}
               />
               <button className="btn btn-primary w-full" disabled={busy} type="submit">
-                حفظ السعر (حالياً {shishaPrice})
+                {t("savePrice")} ({t("current")} {shishaPrice})
               </button>
             </form>
           </div>
 
           <div className="panel overflow-hidden">
             <div className="border-b border-[var(--line)] px-4 py-3">
-              <h2 className="font-bold">مخزون أنواع الشيشة</h2>
+              <h2 className="font-bold">{t("shishaStock")}</h2>
             </div>
             <div className="divide-y divide-[var(--line)]">
               {shisha.map((type) => (
@@ -359,9 +472,21 @@ export default function OwnerPage() {
 
       {tab === "summary" && summary ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <SummaryCard title="المبيعات المدفوعة" value={`${summary.paid_total.toFixed(0)}`} hint={`${summary.paid_count} طلب`} />
-          <SummaryCard title="معلّق للدفع" value={`${summary.pending_total.toFixed(0)}`} hint={`${summary.pending_count} طلب`} />
-          <SummaryCard title="بطاقات مفتوحة" value={`${summary.open_tickets}`} hint="نوادل + خارجي" />
+          <SummaryCard
+            title={t("paidSales")}
+            value={`${summary.paid_total.toFixed(0)}`}
+            hint={`${summary.paid_count} ${t("orders")}`}
+          />
+          <SummaryCard
+            title={t("pendingOrders")}
+            value={`${summary.pending_total.toFixed(0)}`}
+            hint={`${summary.pending_count} ${t("orders")}`}
+          />
+          <SummaryCard
+            title={t("openTickets")}
+            value={`${summary.open_tickets}`}
+            hint={t("waitersExternal")}
+          />
         </div>
       ) : null}
     </main>
@@ -387,6 +512,7 @@ function ShishaRow({
   busy: boolean;
   onAddKg: (id: number, kg: number) => void;
 }) {
+  const { t } = useI18n();
   const [extra, setExtra] = useState("");
   const serves = Math.floor((type.kg_remaining * 1000) / type.grams_per_serve);
 
@@ -395,7 +521,8 @@ function ShishaRow({
       <div className="flex-1">
         <p className="font-bold">{type.name}</p>
         <p className="text-sm text-[var(--ink-soft)]">
-          {type.kg_remaining.toFixed(3)} كغ · حوالي {serves} شيشة · {type.grams_per_serve}غ/حصة
+          {type.kg_remaining.toFixed(3)} kg · {t("aboutServes")} {serves} {t("shishaUnit")} ·{" "}
+          {type.grams_per_serve}g
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -404,7 +531,7 @@ function ShishaRow({
           type="number"
           min={0}
           step="0.001"
-          placeholder="+ كغ"
+          placeholder="+ kg"
           value={extra}
           onChange={(e) => setExtra(e.target.value)}
         />
@@ -417,7 +544,7 @@ function ShishaRow({
             setExtra("");
           }}
         >
-          زيادة
+          {t("addKg")}
         </button>
       </div>
     </div>

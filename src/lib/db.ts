@@ -29,28 +29,27 @@ async function startLocal(): Promise<PGlite> {
   for (const file of files) {
     await db.exec(await readFile(`migrations/${file}`, "utf8"));
   }
-  await seedIfEmpty(db);
   return db;
 }
 
-async function seedIfEmpty(db: PGlite) {
-  const rows = await db.query<{ c: number }>("select count(*)::int as c from products");
-  if ((rows.rows[0]?.c ?? 0) > 0) return;
+export function stockDeduction(product: {
+  stock_mode: string;
+  yield_per_unit: number;
+}, quantity: number): number {
+  if (product.stock_mode === "estimated") {
+    const yieldPer = Math.max(Number(product.yield_per_unit) || 1, 0.0001);
+    return quantity / yieldPer;
+  }
+  return quantity;
+}
 
-  await db.exec(`
-    insert into products (name, price, stock, category) values
-      ('قهوة تركي', 30, 100, 'مشروبات'),
-      ('كابتشينو', 45, 100, 'مشروبات'),
-      ('شاي', 20, 100, 'مشروبات'),
-      ('عصير برتقال', 35, 50, 'مشروبات'),
-      ('كرواسون', 40, 30, 'مطبخ'),
-      ('ساندويتش جبن', 55, 25, 'مطبخ'),
-      ('كعكة يوم', 50, 20, 'مطبخ');
-
-    insert into shisha_types (name, kg_remaining, grams_per_serve) values
-      ('تفاح', 2.000, 20),
-      ('عنب', 1.500, 20),
-      ('نعناع', 1.000, 20),
-      ('بلو ميست', 0.800, 20);
-  `);
+export function servingsLeft(product: {
+  stock: number;
+  stock_mode: string;
+  yield_per_unit: number;
+}): number {
+  if (product.stock_mode === "estimated") {
+    return product.stock * Math.max(Number(product.yield_per_unit) || 1, 0);
+  }
+  return product.stock;
 }

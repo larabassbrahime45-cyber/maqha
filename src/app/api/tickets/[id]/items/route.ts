@@ -1,10 +1,31 @@
 import { sql } from "@/lib/db";
 import { badRequest, json, requireViewer } from "@/lib/api-auth";
+import { deductProductStock, getProduct, productSelect } from "@/lib/stock";
 import type { TicketItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
+
+async function insertItem(
+  ticketId: number,
+  kind: "product" | "shisha",
+  productId: number | null,
+  shishaId: number | null,
+  name: string,
+  unitPrice: number,
+  quantity: number,
+) {
+  return sql<TicketItem>(
+    `insert into ticket_items
+       (ticket_id, item_kind, product_id, shisha_type_id, item_name, unit_price, quantity)
+     values ($1, $2, $3, $4, $5, $6, $7)
+     returning id, ticket_id, item_kind, product_id, shisha_type_id, item_name,
+               unit_price::float8 as unit_price, quantity, status, created_at::text as created_at,
+               day_close_id`,
+    [ticketId, kind, productId, shishaId, name, unitPrice, quantity],
+  );
+}
 
 export async function POST(request: Request, { params }: Params) {
   const identity = await requireViewer(request);
@@ -32,32 +53,53 @@ export async function POST(request: Request, { params }: Params) {
 
   if (body.kind === "product") {
     const productId = Number(body.product_id);
-    const products = await sql<{
-      id: number;
-      name: string;
-      price: number;
-      stock: number;
-      active: boolean;
-    }>(
-      `select id, name, price::float8 as price, stock::float8 as stock, active
-       from products where id = $1`,
-      [productId],
-    );
-    const product = products[0];
+    const product = await getProduct(productId);
     if (!product || !product.active) return badRequest("المنتج غير متاح");
-    if (product.stock < quantity) return badRequest("المخزون غير كافٍ");
 
-    await sql(`update products set stock = stock - $2 where id = $1`, [productId, quantity]);
+    const main = await deductProductStock(product, quantity);
+    if (!main.ok) return badRequest("المخزون غير كافٍ");
 
-    const rows = await sql<TicketItem>(
-      `insert into ticket_items
-         (ticket_id, item_kind, product_id, item_name, unit_price, quantity)
-       values ($1, 'product', $2, $3, $4, $5)
-       returning id, ticket_id, item_kind, product_id, shisha_type_id, item_name,
-                 unit_price::float8 as unit_price, quantity, status, created_at::text as created_at`,
-      [ticketId, productId, product.name, product.price, quantity],
+    const created: TicketItem[] = [];
+    const mainRows = await insertItem(
+      ticketId,
+      "product",
+      productId,
+      null,
+      product.name,
+      product.price,
+      quantity,
     );
-    return json(rows[0], 201);
+    created.push(mainRows[0]);
+
+    if (product.is_coffee) {
+      const waters = await sql<Awaited<ReturnType<typeof getProduct>>>(
+        `select ${productSelect} from products where is_water = true and active = true order by id limit 1`,
+      );
+      const water = waters[0];
+      if (!water) {
+        await sql(`update products set stock = stock + $2 where id = $1`, [productId, main.needed]);
+        await sql(`delete from ticket_items where id = $1`, [mainRows[0].id]);
+        return badRequest("لا توجد قنينة ماء مسجّلة كمنتج ماء");
+      }
+      const waterDeduct = await deductProductStock(water, quantity);
+      if (!waterDeduct.ok) {
+        await sql(`update products set stock = stock + $2 where id = $1`, [productId, main.needed]);
+        await sql(`delete from ticket_items where id = $1`, [mainRows[0].id]);
+        return badRequest("مخزون الماء غير كافٍ مع القهوة");
+      }
+      const waterRows = await insertItem(
+        ticketId,
+        "product",
+        water.id,
+        null,
+        water.name,
+        water.price,
+        quantity,
+      );
+      created.push(waterRows[0]);
+    }
+
+    return json(created.length === 1 ? created[0] : created, 201);
   }
 
   if (body.kind === "shisha") {
@@ -92,13 +134,14 @@ export async function POST(request: Request, { params }: Params) {
       neededKg,
     ]);
 
-    const rows = await sql<TicketItem>(
-      `insert into ticket_items
-         (ticket_id, item_kind, shisha_type_id, item_name, unit_price, quantity)
-       values ($1, 'shisha', $2, $3, $4, $5)
-       returning id, ticket_id, item_kind, product_id, shisha_type_id, item_name,
-                 unit_price::float8 as unit_price, quantity, status, created_at::text as created_at`,
-      [ticketId, shishaId, `شيشة ${type.name}`, unitPrice, quantity],
+    const rows = await insertItem(
+      ticketId,
+      "shisha",
+      null,
+      shishaId,
+      `شيشة ${type.name}`,
+      unitPrice,
+      quantity,
     );
     return json(rows[0], 201);
   }

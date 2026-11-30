@@ -1,5 +1,6 @@
 import { sql } from "@/lib/db";
 import { badRequest, json, requireViewer } from "@/lib/api-auth";
+import { restoreProductStock } from "@/lib/stock";
 import type { TicketItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,20 @@ export async function PATCH(request: Request, { params }: Params) {
     return badRequest("إجراء غير معروف");
   }
 
-  const items = await sql<TicketItem & { ticket_status: string }>(
+  const items = await sql<
+    TicketItem & {
+      ticket_status: string;
+      stock_mode: string | null;
+      yield_per_unit: number | null;
+    }
+  >(
     `select ti.id, ti.ticket_id, ti.item_kind, ti.product_id, ti.shisha_type_id, ti.item_name,
             ti.unit_price::float8 as unit_price, ti.quantity, ti.status,
-            ti.created_at::text as created_at, t.status as ticket_status
+            ti.created_at::text as created_at, ti.day_close_id, t.status as ticket_status,
+            p.stock_mode, p.yield_per_unit::float8 as yield_per_unit
      from ticket_items ti
      join tickets t on t.id = ti.ticket_id
+     left join products p on p.id = ti.product_id
      where ti.id = $1`,
     [itemId],
   );
@@ -36,10 +45,12 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (body.action === "cancel") {
     if (item.item_kind === "product" && item.product_id) {
-      await sql(`update products set stock = stock + $2 where id = $1`, [
+      await restoreProductStock(
         item.product_id,
         item.quantity,
-      ]);
+        item.stock_mode ?? "exact",
+        item.yield_per_unit ?? 1,
+      );
     }
     if (item.item_kind === "shisha" && item.shisha_type_id) {
       const types = await sql<{ grams_per_serve: number }>(
@@ -58,7 +69,8 @@ export async function PATCH(request: Request, { params }: Params) {
   const rows = await sql<TicketItem>(
     `update ticket_items set status = $2, updated_at = now() where id = $1
      returning id, ticket_id, item_kind, product_id, shisha_type_id, item_name,
-               unit_price::float8 as unit_price, quantity, status, created_at::text as created_at`,
+               unit_price::float8 as unit_price, quantity, status, created_at::text as created_at,
+               day_close_id`,
     [itemId, nextStatus],
   );
 
@@ -74,10 +86,9 @@ export async function PATCH(request: Request, { params }: Params) {
       [item.ticket_id],
     );
     if ((anyItems[0]?.c ?? 0) > 0) {
-      await sql(
-        `update tickets set status = 'closed', closed_at = now() where id = $1`,
-        [item.ticket_id],
-      );
+      await sql(`update tickets set status = 'closed', closed_at = now() where id = $1`, [
+        item.ticket_id,
+      ]);
     }
   }
 

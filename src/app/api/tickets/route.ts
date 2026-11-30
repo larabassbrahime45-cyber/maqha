@@ -16,7 +16,8 @@ async function loadOpenTickets(): Promise<TicketWithItems[]> {
   const ids = tickets.map((t) => t.id);
   const items = await sql<TicketItem>(
     `select id, ticket_id, item_kind, product_id, shisha_type_id, item_name,
-            unit_price::float8 as unit_price, quantity, status, created_at::text as created_at
+            unit_price::float8 as unit_price, quantity, status, created_at::text as created_at,
+            day_close_id
      from ticket_items
      where ticket_id = any($1::int[])
      order by created_at`,

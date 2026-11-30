@@ -1,3 +1,5 @@
+export type StockMode = "exact" | "estimated";
+
 export type Product = {
   id: number;
   name: string;
@@ -5,6 +7,10 @@ export type Product = {
   stock: number;
   category: string;
   active: boolean;
+  stock_mode: StockMode;
+  yield_per_unit: number;
+  is_coffee: boolean;
+  is_water: boolean;
 };
 
 export type ShishaType = {
@@ -35,10 +41,36 @@ export type TicketItem = {
   quantity: number;
   status: "pending" | "paid" | "cancelled";
   created_at: string;
+  day_close_id?: number | null;
 };
 
 export type TicketWithItems = Ticket & {
   items: TicketItem[];
   pending_total: number;
   paid_total: number;
+};
+
+export type DayClosePreview = {
+  paid_total: number;
+  paid_count: number;
+  pending_total: number;
+  pending_count: number;
+  open_tickets: number;
+  items: Array<{
+    id: number;
+    item_name: string;
+    quantity: number;
+    unit_price: number;
+    total: number;
+    worker_name: string;
+    waiter_name: string;
+  }>;
+};
+
+export type DayCloseResult = DayClosePreview & {
+  id: number;
+  shortage: number;
+  cash_declared: number | null;
+  report_text: string;
+  closed_at: string;
 };

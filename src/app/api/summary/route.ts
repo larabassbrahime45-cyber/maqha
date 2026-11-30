@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const paid = await sql<{ total: number; count: number }>(
     `select coalesce(sum(unit_price * quantity), 0)::float8 as total,
             count(*)::int as count
-     from ticket_items where status = 'paid'`,
+     from ticket_items where status = 'paid' and day_close_id is null`,
   );
   const pending = await sql<{ total: number; count: number }>(
     `select coalesce(sum(unit_price * quantity), 0)::float8 as total,

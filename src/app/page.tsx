@@ -3,9 +3,12 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { LanguageSwitch } from "@/components/LanguageSwitch";
+import { useI18n } from "@/lib/i18n";
 
 export default function HomePage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [name, setName] = useState("");
 
   function enterSales(e: FormEvent) {
@@ -18,6 +21,9 @@ export default function HomePage() {
 
   return (
     <main className="page-shell">
+      <div className="mb-4 flex justify-end">
+        <LanguageSwitch />
+      </div>
       <section className="relative min-h-[78vh] overflow-hidden rounded-[28px] border border-[var(--line)] shadow-[var(--shadow)]">
         <div
           className="absolute inset-0"
@@ -28,31 +34,32 @@ export default function HomePage() {
         />
         <div className="relative z-10 flex min-h-[78vh] flex-col justify-end p-6 sm:p-10">
           <div className="max-w-xl fade-up">
-            <p className="brand-mark mb-2 text-5xl font-bold text-[#fffaf2] sm:text-7xl">المقهى</p>
-            <h1 className="mb-3 text-2xl font-bold text-[#fffaf2] sm:text-3xl">
-              إدارة البيع والمخزون والشيشة
-            </h1>
-            <p className="mb-8 max-w-md text-base leading-7 text-[#f3ebe0]/90">
-              اكتب اسمك للدخول إلى البيع ببطاقات النوادل، أو افتح قائمة المالك للمخزون والتسعير.
+            <p className="brand-mark mb-2 text-5xl font-bold text-[#fffaf2] sm:text-7xl">
+              {t("brand")}
             </p>
+            <h1 className="mb-3 text-2xl font-bold text-[#fffaf2] sm:text-3xl">{t("tagline")}</h1>
+            <p className="mb-8 max-w-md text-base leading-7 text-[#f3ebe0]/90">{t("homeBlurb")}</p>
 
-            <form onSubmit={enterSales} className="fade-up-delay flex flex-col gap-3 sm:flex-row sm:items-center">
+            <form
+              onSubmit={enterSales}
+              className="fade-up-delay flex flex-col gap-3 sm:flex-row sm:items-center"
+            >
               <input
                 className="field sm:max-w-xs"
-                placeholder="اسم العامل"
+                placeholder={t("workerName")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
                 autoFocus
               />
               <button type="submit" className="btn btn-primary">
-                دخول البيع
+                {t("enterSales")}
               </button>
             </form>
 
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/owner" className="btn btn-ghost !border-[#fffaf2]/35 !text-[#fffaf2]">
-                قائمة المالك
+                {t("ownerMenu")}
               </Link>
             </div>
           </div>

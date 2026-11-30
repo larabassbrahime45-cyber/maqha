@@ -1,10 +1,19 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  FormEvent,
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/client-api";
-import type { Product, ShishaType, TicketWithItems } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
+import type { DayClosePreview, DayCloseResult, Product, ShishaType, TicketWithItems } from "@/lib/types";
 
 type MenuData = {
   products: Product[];
@@ -12,20 +21,44 @@ type MenuData = {
   shishaPrice: number;
 };
 
+function downloadReport(text: string, id: number) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `day-close-${id}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function SalesPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [workerName, setWorkerName] = useState("");
   const [tickets, setTickets] = useState<TicketWithItems[]>([]);
   const [menu, setMenu] = useState<MenuData>({ products: [], shisha: [], shishaPrice: 100 });
   const [waiterInput, setWaiterInput] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [pendingKeys, setPendingKeys] = useState<Set<string>>(new Set());
   const [activeTicket, setActiveTicket] = useState<number | null>(null);
   const [addKind, setAddKind] = useState<"product" | "shisha">("product");
   const [productId, setProductId] = useState<number | "">("");
   const [shishaId, setShishaId] = useState<number | "">("");
   const [qty, setQty] = useState(1);
+  const [lockOpen, setLockOpen] = useState(false);
+  const [lockPreview, setLockPreview] = useState<DayClosePreview | null>(null);
+  const [cashInput, setCashInput] = useState("");
+
+  const markPending = (key: string, on: boolean) => {
+    setPendingKeys((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+  const isPending = (key: string) => pendingKeys.has(key);
 
   const load = useCallback(async () => {
     const [ticketRows, products, shishaRes] = await Promise.all([
@@ -33,14 +66,16 @@ export default function SalesPage() {
       api<Product[]>("/api/products"),
       api<{ types: ShishaType[]; price: number }>("/api/shisha"),
     ]);
-    setTickets(ticketRows);
-    setMenu({
-      products,
-      shisha: shishaRes.types,
-      shishaPrice: shishaRes.price,
+    startTransition(() => {
+      setTickets(ticketRows);
+      setMenu({
+        products,
+        shisha: shishaRes.types,
+        shishaPrice: shishaRes.price,
+      });
+      setProductId((prev) => (prev === "" && products[0] ? products[0].id : prev));
+      setShishaId((prev) => (prev === "" && shishaRes.types[0] ? shishaRes.types[0].id : prev));
     });
-    setProductId((prev) => (prev === "" && products[0] ? products[0].id : prev));
-    setShishaId((prev) => (prev === "" && shishaRes.types[0] ? shishaRes.types[0].id : prev));
   }, []);
 
   useEffect(() => {
@@ -68,7 +103,7 @@ export default function SalesPage() {
     e.preventDefault();
     const name = waiterInput.trim();
     if (!name) return;
-    setBusy(true);
+    markPending("open-waiter", true);
     setError("");
     try {
       await api("/api/tickets", {
@@ -82,14 +117,14 @@ export default function SalesPage() {
       setWaiterInput("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
-      setBusy(false);
+      markPending("open-waiter", false);
     }
   }
 
   async function ensureExternal() {
-    setBusy(true);
+    markPending("external", true);
     setError("");
     try {
       await api("/api/tickets", {
@@ -101,24 +136,25 @@ export default function SalesPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
-      setBusy(false);
+      markPending("external", false);
     }
   }
 
   async function addItem(ticketId: number) {
-    setBusy(true);
+    const key = `add-${ticketId}`;
+    markPending(key, true);
     setError("");
     try {
       if (addKind === "product") {
-        if (!productId) throw new Error("اختر منتجاً");
+        if (!productId) throw new Error(t("pickProduct"));
         await api(`/api/tickets/${ticketId}/items`, {
           method: "POST",
           body: JSON.stringify({ kind: "product", product_id: productId, quantity: qty }),
         });
       } else {
-        if (!shishaId) throw new Error("اختر نوع شيشة");
+        if (!shishaId) throw new Error(t("pickShisha"));
         await api(`/api/tickets/${ticketId}/items`, {
           method: "POST",
           body: JSON.stringify({ kind: "shisha", shisha_type_id: shishaId, quantity: qty }),
@@ -128,15 +164,33 @@ export default function SalesPage() {
       setActiveTicket(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
-      setBusy(false);
+      markPending(key, false);
     }
   }
 
   async function itemAction(itemId: number, action: "pay" | "cancel") {
-    setBusy(true);
+    const key = `item-${itemId}-${action}`;
+    markPending(key, true);
     setError("");
+    // Optimistic UI for snappy taps
+    setTickets((prev) =>
+      prev.map((ticket) => {
+        const items = ticket.items.map((item) =>
+          item.id === itemId && item.status === "pending"
+            ? { ...item, status: action === "pay" ? ("paid" as const) : ("cancelled" as const) }
+            : item,
+        );
+        const pending_total = items
+          .filter((i) => i.status === "pending")
+          .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
+        const paid_total = items
+          .filter((i) => i.status === "paid")
+          .reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
+        return { ...ticket, items, pending_total, paid_total };
+      }),
+    );
     try {
       await api(`/api/tickets/items/${itemId}`, {
         method: "PATCH",
@@ -144,14 +198,16 @@ export default function SalesPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+      await load();
     } finally {
-      setBusy(false);
+      markPending(key, false);
     }
   }
 
   async function closeTicket(ticketId: number) {
-    setBusy(true);
+    const key = `close-${ticketId}`;
+    markPending(key, true);
     setError("");
     try {
       await api(`/api/tickets/${ticketId}`, {
@@ -160,44 +216,95 @@ export default function SalesPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "خطأ");
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
     } finally {
-      setBusy(false);
+      markPending(key, false);
+    }
+  }
+
+  async function openLock() {
+    markPending("lock-preview", true);
+    setError("");
+    try {
+      const preview = await api<DayClosePreview>("/api/day-close");
+      setLockPreview(preview);
+      setCashInput(preview.paid_total ? String(preview.paid_total) : "");
+      setLockOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      markPending("lock-preview", false);
+    }
+  }
+
+  async function confirmLock() {
+    if (!lockPreview) return;
+    markPending("lock-confirm", true);
+    setError("");
+    try {
+      const cash = cashInput.trim() === "" ? null : Number(cashInput);
+      const result = await api<DayCloseResult>("/api/day-close", {
+        method: "POST",
+        body: JSON.stringify({ worker_name: workerName, cash_declared: cash }),
+      });
+      downloadReport(result.report_text, result.id);
+      setLockOpen(false);
+      setLockPreview(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("errorGeneric"));
+    } finally {
+      markPending("lock-confirm", false);
     }
   }
 
   if (loading) {
     return (
       <main className="page-shell">
-        <p className="text-[var(--ink-soft)]">جاري التحميل...</p>
+        <p className="text-[var(--ink-soft)]">{t("loading")}</p>
       </main>
     );
   }
+
+  const shortagePreview =
+    lockPreview && cashInput.trim() !== "" && Number.isFinite(Number(cashInput))
+      ? Math.max(0, lockPreview.paid_total - Number(cashInput))
+      : 0;
 
   return (
     <main className="page-shell">
       <AppHeader workerName={workerName} />
 
       <section className="mb-6 panel p-4 sm:p-5">
-        <h2 className="brand-mark mb-3 text-2xl font-bold">فتح بطاقة نادل</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="brand-mark text-2xl font-bold">{t("openWaiter")}</h2>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={isPending("lock-preview")}
+            onClick={openLock}
+          >
+            {t("lockDay")}
+          </button>
+        </div>
         <form onSubmit={openWaiterCard} className="flex flex-col gap-3 sm:flex-row">
           <input
             className="field"
-            placeholder="اسم النادل"
+            placeholder={t("waiterName")}
             value={waiterInput}
             onChange={(e) => setWaiterInput(e.target.value)}
             required
           />
-          <button className="btn btn-primary" disabled={busy} type="submit">
-            فتح بطاقة
+          <button className="btn btn-primary" disabled={isPending("open-waiter")} type="submit">
+            {t("openCard")}
           </button>
           <button
             type="button"
             className="btn btn-ghost"
-            disabled={busy}
+            disabled={isPending("external")}
             onClick={ensureExternal}
           >
-            بطاقة الطلبات الخارجية
+            {t("externalCard")}
           </button>
         </form>
         {error ? <p className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
@@ -208,7 +315,7 @@ export default function SalesPage() {
           <TicketCard
             key={externalTicket.id}
             ticket={externalTicket}
-            busy={busy}
+            isPending={isPending}
             active={activeTicket === externalTicket.id}
             onOpenAdd={() => setActiveTicket(externalTicket.id)}
             onCloseAdd={() => setActiveTicket(null)}
@@ -227,7 +334,7 @@ export default function SalesPage() {
                   qty={qty}
                   setQty={setQty}
                   menu={menu}
-                  busy={busy}
+                  busy={isPending(`add-${externalTicket.id}`)}
                   onAdd={() => addItem(externalTicket.id)}
                 />
               ) : null
@@ -239,7 +346,7 @@ export default function SalesPage() {
           <TicketCard
             key={ticket.id}
             ticket={ticket}
-            busy={busy}
+            isPending={isPending}
             active={activeTicket === ticket.id}
             onOpenAdd={() => setActiveTicket(ticket.id)}
             onCloseAdd={() => setActiveTicket(null)}
@@ -258,7 +365,7 @@ export default function SalesPage() {
                   qty={qty}
                   setQty={setQty}
                   menu={menu}
-                  busy={busy}
+                  busy={isPending(`add-${ticket.id}`)}
                   onAdd={() => addItem(ticket.id)}
                 />
               ) : null
@@ -268,9 +375,58 @@ export default function SalesPage() {
       </div>
 
       {tickets.length === 0 ? (
-        <p className="mt-8 text-center text-[var(--ink-soft)]">
-          لا توجد بطاقات مفتوحة. افتح بطاقة نادل أو الطلبات الخارجية للبدء.
-        </p>
+        <p className="mt-8 text-center text-[var(--ink-soft)]">{t("noTickets")}</p>
+      ) : null}
+
+      {lockOpen && lockPreview ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+          <div className="panel w-full max-w-md space-y-3 p-5">
+            <h3 className="brand-mark text-2xl font-bold">{t("lockDayTitle")}</h3>
+            <p className="text-sm text-[var(--ink-soft)]">{t("lockDayHint")}</p>
+            <p className="font-bold">
+              {t("paidTotal")}: {lockPreview.paid_total.toFixed(2)} ({lockPreview.paid_count})
+            </p>
+            <p className="text-sm">
+              {t("pendingPay")}: {lockPreview.pending_total.toFixed(2)} ({lockPreview.pending_count})
+            </p>
+            <label className="block text-sm">
+              {t("cashReceived")}
+              <input
+                className="field mt-1"
+                type="number"
+                min={0}
+                step="0.01"
+                value={cashInput}
+                onChange={(e) => setCashInput(e.target.value)}
+              />
+            </label>
+            {shortagePreview > 0 ? (
+              <p className="text-sm font-bold text-[var(--danger)]">
+                {t("shortage")}: {shortagePreview.toFixed(2)}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                className="btn btn-primary flex-1"
+                disabled={isPending("lock-confirm") || lockPreview.paid_count === 0}
+                onClick={confirmLock}
+              >
+                {t("confirmLock")}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost flex-1"
+                onClick={() => setLockOpen(false)}
+              >
+                {t("cancel")}
+              </button>
+            </div>
+            {lockPreview.paid_count === 0 ? (
+              <p className="text-xs text-[var(--ink-soft)]">{t("nothingToClose")}</p>
+            ) : null}
+          </div>
+        </div>
       ) : null}
     </main>
   );
@@ -278,7 +434,7 @@ export default function SalesPage() {
 
 function TicketCard({
   ticket,
-  busy,
+  isPending,
   active,
   onOpenAdd,
   onCloseAdd,
@@ -288,7 +444,7 @@ function TicketCard({
   addPanel,
 }: {
   ticket: TicketWithItems;
-  busy: boolean;
+  isPending: (key: string) => boolean;
   active: boolean;
   onOpenAdd: () => void;
   onCloseAdd: () => void;
@@ -297,6 +453,7 @@ function TicketCard({
   onCancel: (id: number) => void;
   addPanel: ReactNode;
 }) {
+  const { t } = useI18n();
   const pendingItems = ticket.items.filter((i) => i.status === "pending");
   const settledItems = ticket.items.filter((i) => i.status !== "pending");
 
@@ -316,7 +473,7 @@ function TicketCard({
           <div>
             <h3 className="brand-mark text-xl font-bold">{ticket.waiter_name}</h3>
             <p className="text-xs opacity-80">
-              {ticket.ticket_type === "external" ? "خارجي" : "نادل"} · المتبقي{" "}
+              {ticket.ticket_type === "external" ? t("external") : t("waiter")} · {t("remaining")}{" "}
               {ticket.pending_total.toFixed(0)}
             </p>
           </div>
@@ -324,10 +481,10 @@ function TicketCard({
             <button
               type="button"
               className="btn !bg-white/15 !px-3 !py-1.5 !text-sm !text-white"
-              disabled={busy}
+              disabled={isPending(`close-${ticket.id}`)}
               onClick={onCloseTicket}
             >
-              إغلاق
+              {t("close")}
             </button>
           ) : null}
         </div>
@@ -336,7 +493,7 @@ function TicketCard({
       <div className="flex flex-1 flex-col gap-2 p-3">
         {pendingItems.length === 0 ? (
           <p className="rounded-xl bg-[#f3ebe0]/70 px-3 py-4 text-center text-sm text-[var(--ink-soft)]">
-            لا طلبات معلّقة — أضف طلباً
+            {t("noPending")}
           </p>
         ) : (
           pendingItems.map((item) => (
@@ -356,18 +513,18 @@ function TicketCard({
                 <button
                   type="button"
                   className="btn btn-success !flex-1 !py-1.5 !text-sm"
-                  disabled={busy}
+                  disabled={isPending(`item-${item.id}-pay`) || isPending(`item-${item.id}-cancel`)}
                   onClick={() => onPay(item.id)}
                 >
-                  تم الدفع
+                  {t("markPaid")}
                 </button>
                 <button
                   type="button"
                   className="btn btn-danger !flex-1 !py-1.5 !text-sm"
-                  disabled={busy}
+                  disabled={isPending(`item-${item.id}-pay`) || isPending(`item-${item.id}-cancel`)}
                   onClick={() => onCancel(item.id)}
                 >
-                  إلغاء الطلب
+                  {t("cancelOrder")}
                 </button>
               </div>
             </div>
@@ -378,7 +535,8 @@ function TicketCard({
           <div className="mt-1 space-y-1 border-t border-[var(--line)] pt-2">
             {settledItems.map((item) => (
               <p key={item.id} className="text-xs text-[var(--ink-soft)]">
-                {item.status === "paid" ? "مدفوع" : "ملغى"}: {item.item_name} ×{item.quantity}
+                {item.status === "paid" ? t("paid") : t("cancelled")}: {item.item_name} ×
+                {item.quantity}
               </p>
             ))}
           </div>
@@ -389,12 +547,12 @@ function TicketCard({
             <div className="space-y-2">
               {addPanel}
               <button type="button" className="btn btn-ghost w-full" onClick={onCloseAdd}>
-                إخفاء
+                {t("hide")}
               </button>
             </div>
           ) : (
-            <button type="button" className="btn btn-primary w-full" onClick={onOpenAdd} disabled={busy}>
-              إضافة طلب
+            <button type="button" className="btn btn-primary w-full" onClick={onOpenAdd}>
+              {t("addOrder")}
             </button>
           )}
         </div>
@@ -428,6 +586,7 @@ function AddOrderPanel({
   busy: boolean;
   onAdd: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="rounded-xl border border-[var(--line)] bg-[#f7f0e6] p-3">
       <div className="mb-2 flex gap-2">
@@ -436,14 +595,14 @@ function AddOrderPanel({
           className={`btn !flex-1 !py-1.5 !text-sm ${addKind === "product" ? "btn-primary" : "btn-ghost"}`}
           onClick={() => setAddKind("product")}
         >
-          مطبخ / مشروبات
+          {t("kitchenDrinks")}
         </button>
         <button
           type="button"
           className={`btn !flex-1 !py-1.5 !text-sm ${addKind === "shisha" ? "btn-primary" : "btn-ghost"}`}
           onClick={() => setAddKind("shisha")}
         >
-          شيشة ({menu.shishaPrice})
+          {t("shisha")} ({menu.shishaPrice})
         </button>
       </div>
 
@@ -455,7 +614,11 @@ function AddOrderPanel({
         >
           {menu.products.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} — {p.price} (المخزون {p.stock})
+              {p.name} — {p.price} (
+              {p.stock_mode === "estimated"
+                ? `≈${(p.stock * p.yield_per_unit).toFixed(0)}`
+                : p.stock}
+              )
             </option>
           ))}
         </select>
@@ -467,14 +630,14 @@ function AddOrderPanel({
         >
           {menu.shisha.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.name} — متبقي {s.kg_remaining.toFixed(3)} كغ
+              {s.name} — {s.kg_remaining.toFixed(3)} kg
             </option>
           ))}
         </select>
       )}
 
       <div className="mb-2 flex items-center gap-2">
-        <label className="text-sm text-[var(--ink-soft)]">الكمية</label>
+        <label className="text-sm text-[var(--ink-soft)]">{t("qty")}</label>
         <input
           className="field !w-24"
           type="number"
@@ -485,7 +648,7 @@ function AddOrderPanel({
       </div>
 
       <button type="button" className="btn btn-primary w-full" disabled={busy} onClick={onAdd}>
-        إضافة إلى البطاقة
+        {t("addToCard")}
       </button>
     </div>
   );
