@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f3ebe0;
+  --bg-deep: #e8d9c4;
+  --ink: #241910;
+  --ink-soft: #5c4634;
+  --panel: rgba(255, 250, 242, 0.82);
+  --panel-solid: #fffaf2;
+  --line: rgba(36, 25, 16, 0.12);
+  --accent: #8b4518;
+  --accent-soft: #c47a3a;
+  --accent-glow: #e8a05a;
+  --success: #2f6b45;
+  --danger: #9b2f2f;
+  --shadow: 0 18px 50px rgba(36, 25, 16, 0.12);
+  --radius: 18px;
+  --font-display: var(--font-el-messiri), "Segoe UI", sans-serif;
+  --font-body: var(--font-cairo), "Segoe UI", sans-serif;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --font-sans: var(--font-body);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: var(--font-body);
+  background:
+    radial-gradient(1200px 600px at 100% -10%, rgba(196, 122, 58, 0.28), transparent 55%),
+    radial-gradient(900px 500px at -10% 100%, rgba(139, 69, 24, 0.18), transparent 50%),
+    linear-gradient(160deg, #f7f0e6 0%, #ead9c3 48%, #dfc7a8 100%);
+  background-attachment: fixed;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(36, 25, 16, 0.05) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 70% 60%, rgba(36, 25, 16, 0.04) 0 1px, transparent 1.5px);
+  background-size: 28px 28px, 42px 42px;
+  z-index: 0;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.page-shell {
+  position: relative;
+  z-index: 1;
+  width: min(1180px, calc(100% - 2rem));
+  margin-inline: auto;
+  padding-block: 1.5rem 3rem;
+}
+
+.brand-mark {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+.panel {
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: none;
+  border-radius: 12px;
+  padding: 0.7rem 1.1rem;
+  cursor: pointer;
+  font-weight: 700;
+  transition: transform 0.18s ease, background 0.18s ease, opacity 0.18s ease;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-soft) 100%);
+  color: #fffaf2;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.btn-success {
+  background: var(--success);
+  color: #fff;
+}
+
+.btn-danger {
+  background: transparent;
+  border: 1px solid rgba(155, 47, 47, 0.35);
+  color: var(--danger);
+}
+
+.field {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  color: var(--ink);
+  outline: none;
+}
+
+.field:focus {
+  border-color: var(--accent-soft);
+  box-shadow: 0 0 0 3px rgba(196, 122, 58, 0.18);
+}
+
+.fade-up {
+  animation: fadeUp 0.55s ease both;
+}
+
+.fade-up-delay {
+  animation: fadeUp 0.7s ease 0.12s both;
+}
+
+.card-enter {
+  animation: cardIn 0.4s ease both;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-up,
+  .fade-up-delay,
+  .card-enter {
+    animation: none;
+  }
+}
